@@ -35,7 +35,17 @@ fn main() {
 
 fn run(cmd: Commands) -> Result<()> {
     let store = NoteStore::new()?;
+    let index_exists = store.index_path.exists();
     let mut index = InvertedIndex::load(&store.index_path).unwrap_or_default();
+
+    if !index_exists {
+        if let Ok(notes) = store.list_notes() {
+            if !notes.is_empty() {
+                eprintln!("⚠️ 警告: 检测到本地存在笔记文件，但索引文件不存在。");
+                eprintln!("   建议运行 `mdnote reindex` 重建全文索引以确保搜索和列表功能正常。\n");
+            }
+        }
+    }
 
     // 加载用户配置（文件不存在时使用默认值）
     let config_path = Config::default_path();
@@ -413,15 +423,24 @@ fn open_in_editor(title: &str, editor: &str) -> Result<String> {
     let tmp_file = std::env::temp_dir().join(format!("mdnote_{}.md", sanitize(title)));
     std::fs::write(&tmp_file, format!("# {}\n\n", title))?;
 
-    let status = Command::new(editor)
+    let mut parts = editor.split_whitespace();
+    let cmd_name = parts.next().ok_or_else(|| {
+        NoteError::EditorError("编辑器配置不能为空".to_string())
+    })?;
+
+    let mut cmd = Command::new(cmd_name);
+    for arg in parts {
+        cmd.arg(arg);
+    }
+    let status = cmd
         .arg(&tmp_file)
         .status()
-        .map_err(|e| NoteError::EditorError(format!("无法启动 `{}`: {}", editor, e)))?;
+        .map_err(|e| NoteError::EditorError(format!("无法启动 `{}`: {}", cmd_name, e)))?;
 
     if !status.success() {
         return Err(NoteError::EditorError(format!(
             "编辑器 `{}` 异常退出",
-            editor
+            cmd_name
         )));
     }
 

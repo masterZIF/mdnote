@@ -39,9 +39,21 @@ pub fn extract_title(content: &str) -> Option<String> {
 // 所以要逐字符扫，先判断当前行是不是标题，再找 #tag
 pub fn extract_tags(content: &str) -> Vec<String> {
     let mut tags: Vec<String> = Vec::new();
+    let mut in_code_block = false;
 
     for line in content.lines() {
         let trimmed = line.trim();
+
+        // 检查是否进入/离开代码块
+        if trimmed.starts_with("```") {
+            in_code_block = !in_code_block;
+            continue;
+        }
+
+        if in_code_block {
+            continue;
+        }
+
         // 标题行（# 后面跟空格）跳过整行，不做标签提取
         if trimmed.starts_with('#') {
             let after_hashes = trimmed.trim_start_matches('#');
@@ -215,5 +227,14 @@ mod tests {
         let content = "没有标题的笔记内容。";
         let meta = parse_metadata(content, "my-note", "2025-01-01T00:00:00+08:00");
         assert_eq!(meta.title, "my-note");
+    }
+
+    #[test]
+    fn test_extract_tags_ignore_code_blocks() {
+        let content = "正文包含 #rust_tag\n\n```python\n# 这是注释，不是标签\nx = #python_tag\n```\n正文尾部 #tag2";
+        let tags = extract_tags(content);
+        assert!(tags.contains(&"rust_tag".to_string()));
+        assert!(tags.contains(&"tag2".to_string()));
+        assert!(!tags.contains(&"python_tag".to_string()));
     }
 }
