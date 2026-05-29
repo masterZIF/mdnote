@@ -91,8 +91,8 @@ pub fn parse_args(args: &[String]) -> Result<Commands, String> {
         "reindex" => Ok(Commands::Reindex),
         "stats" => Ok(Commands::Stats),
         "export" => {
-            let format = find_flag_value(args, &["--format", "-f"])
-                .unwrap_or_else(|| "json".to_string());
+            let format =
+                find_flag_value(args, &["--format", "-f"]).unwrap_or_else(|| "json".to_string());
             let output = find_flag_value(args, &["--output", "-o"]);
             Ok(Commands::Export { format, output })
         }

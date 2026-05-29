@@ -57,13 +57,14 @@ impl InvertedIndex {
 
     /// 从磁盘加载索引文件（JSON 格式）。
     ///
-    /// 文件不存在时返回 `NoteError::IndexError`。
+    /// 文件不存在时返回 `NoteError::IndexError`，解析失败时返回 `NoteError::IndexCorrupted`。
     pub fn load(index_path: &Path) -> Result<Self> {
         if !index_path.exists() {
             return Err(NoteError::IndexError);
         }
         let data = std::fs::read_to_string(index_path)?;
-        let index: InvertedIndex = serde_json::from_str(&data)?;
+        let index: InvertedIndex =
+            serde_json::from_str(&data).map_err(|e| NoteError::IndexCorrupted(e.to_string()))?;
         Ok(index)
     }
 
@@ -173,7 +174,7 @@ impl InvertedIndex {
                     let b = b?;
                     a.merge(b);
                     Ok(a)
-                }
+                },
             )?;
 
         index.save(&store.index_path)?;
@@ -413,7 +414,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let (_, mut index) = make_store_and_index(&tmp);
         index.add_note("dup.md", "hello world", dummy_meta("Dup", vec![]));
-        index.add_note("dup.md", "hello world updated", dummy_meta("Dup v2", vec![]));
+        index.add_note(
+            "dup.md",
+            "hello world updated",
+            dummy_meta("Dup v2", vec![]),
+        );
 
         assert_eq!(index.note_count(), 1);
         assert_eq!(index.notes["dup.md"].title, "Dup v2");
@@ -454,7 +459,10 @@ mod tests {
         let notes_dir = tmp.path().join("notes");
         std::fs::create_dir_all(&notes_dir).unwrap();
         let index_path = tmp.path().join("index.json");
-        let store = NoteStore { notes_dir: notes_dir.clone(), index_path };
+        let store = NoteStore {
+            notes_dir: notes_dir.clone(),
+            index_path,
+        };
 
         // 写入两篇测试笔记
         std::fs::write(notes_dir.join("a.md"), "# Note A\n\nrust ownership").unwrap();

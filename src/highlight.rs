@@ -122,10 +122,7 @@ pub fn strip_markdown(text: &str) -> String {
         }
     }
 
-    result
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    result.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 // 把 [文字](url) 换成文字，![alt](url) 直接丢掉

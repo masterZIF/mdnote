@@ -43,9 +43,7 @@ impl Config {
 
     pub fn load(config_path: &Path) -> Result<Self> {
         if !config_path.exists() {
-            return Err(NoteError::NoteNotFound(
-                config_path.display().to_string(),
-            ));
+            return Err(NoteError::NoteNotFound(config_path.display().to_string()));
         }
         let text = std::fs::read_to_string(config_path)?;
         let config: Config = serde_json::from_str(&text)?;

@@ -7,8 +7,11 @@ pub enum NoteError {
     #[error("笔记不存在: {0}")]
     NoteNotFound(String),
 
-    #[error("索引损坏或不存在，请运行 `mdnote reindex` 重建索引")]
+    #[error("索引不存在，请运行 `mdnote reindex` 重建索引")]
     IndexError,
+
+    #[error("索引文件损坏: {0}。请运行 `mdnote reindex` 重建索引")]
+    IndexCorrupted(String),
 
     #[error("解析错误: {0}")]
     #[allow(dead_code)]

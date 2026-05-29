@@ -9,7 +9,7 @@ mod store;
 
 use cli::{Commands, ConfigAction};
 use config::Config;
-use error::Result;
+use error::{NoteError, Result};
 use export::ExportFormat;
 use index::{InvertedIndex, Searchable};
 use store::NoteStore;
@@ -35,17 +35,21 @@ fn main() {
 
 fn run(cmd: Commands) -> Result<()> {
     let store = NoteStore::new()?;
-    let index_exists = store.index_path.exists();
-    let mut index = InvertedIndex::load(&store.index_path).unwrap_or_default();
-
-    if !index_exists {
-        if let Ok(notes) = store.list_notes() {
-            if !notes.is_empty() {
-                eprintln!("⚠️ 警告: 检测到本地存在笔记文件，但索引文件不存在。");
-                eprintln!("   建议运行 `mdnote reindex` 重建全文索引以确保搜索和列表功能正常。\n");
+    let mut index = match InvertedIndex::load(&store.index_path) {
+        Ok(index) => index,
+        Err(NoteError::IndexError) => {
+            if let Ok(notes) = store.list_notes() {
+                if !notes.is_empty() {
+                    eprintln!("⚠️ 警告: 检测到本地存在笔记文件，但索引文件不存在。");
+                    eprintln!(
+                        "   建议运行 `mdnote reindex` 重建全文索引以确保搜索和列表功能正常。\n"
+                    );
+                }
             }
+            InvertedIndex::new()
         }
-    }
+        Err(e) => return Err(e),
+    };
 
     // 加载用户配置（文件不存在时使用默认值）
     let config_path = Config::default_path();
@@ -62,7 +66,9 @@ fn run(cmd: Commands) -> Result<()> {
         Commands::Delete { filename, force } => cmd_delete(&store, &mut index, &filename, force)?,
         Commands::Reindex => cmd_reindex(&store)?,
         Commands::Stats => cmd_stats(&index)?,
-        Commands::Export { format, output } => cmd_export(&store, &index, &format, output.as_deref())?,
+        Commands::Export { format, output } => {
+            cmd_export(&store, &index, &format, output.as_deref())?
+        }
         Commands::Config { action } => cmd_config(&cfg, action, config_path.as_deref())?,
     }
 
@@ -94,7 +100,11 @@ fn cmd_new(
     };
 
     let path = store.create_note(title, &content)?;
-    let filename = path.file_name().unwrap().to_string_lossy().to_string();
+    let filename = path
+        .file_name()
+        .ok_or_else(|| NoteError::ParseError(format!("无法从路径获取文件名: {}", path.display())))?
+        .to_string_lossy()
+        .to_string();
 
     let saved_content = std::fs::read_to_string(&path)?;
     let created_at = NoteStore::get_created_at(&path)?;
@@ -301,8 +311,7 @@ fn cmd_stats(index: &InvertedIndex) -> Result<()> {
 
     let total_words: usize = index.notes.values().map(|m| m.word_count).sum();
 
-    let mut tag_freq: std::collections::HashMap<String, usize> =
-        std::collections::HashMap::new();
+    let mut tag_freq: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for meta in index.notes.values() {
         for tag in &meta.tags {
             *tag_freq.entry(tag.clone()).or_insert(0) += 1;
@@ -316,10 +325,7 @@ fn cmd_stats(index: &InvertedIndex) -> Result<()> {
     println!("──── 笔记统计 ────");
     println!("总笔记数:   {}", total_notes);
     println!("总词数:     {}", total_words);
-    println!(
-        "平均词数:   {:.0}",
-        total_words as f64 / total_notes as f64
-    );
+    println!("平均词数:   {:.0}", total_words as f64 / total_notes as f64);
     println!("索引词条数: {}", indexed_words);
 
     if !tag_list.is_empty() {
@@ -332,13 +338,15 @@ fn cmd_stats(index: &InvertedIndex) -> Result<()> {
     }
 
     // 列出词数最多的 Top 5 笔记
-    let mut notes_by_words: Vec<(&String, &parser::NoteMetadata)> =
-        index.notes.iter().collect();
+    let mut notes_by_words: Vec<(&String, &parser::NoteMetadata)> = index.notes.iter().collect();
     notes_by_words.sort_by_key(|b| std::cmp::Reverse(b.1.word_count));
     if !notes_by_words.is_empty() {
         println!("\n篇幅最长的笔记 Top {}:", notes_by_words.len().min(5));
         for (filename, meta) in notes_by_words.iter().take(5) {
-            println!("  {:<30} {} 词  — {}", filename, meta.word_count, meta.title);
+            println!(
+                "  {:<30} {} 词  — {}",
+                filename, meta.word_count, meta.title
+            );
         }
     }
 
@@ -424,9 +432,9 @@ fn open_in_editor(title: &str, editor: &str) -> Result<String> {
     std::fs::write(&tmp_file, format!("# {}\n\n", title))?;
 
     let mut parts = editor.split_whitespace();
-    let cmd_name = parts.next().ok_or_else(|| {
-        NoteError::EditorError("编辑器配置不能为空".to_string())
-    })?;
+    let cmd_name = parts
+        .next()
+        .ok_or_else(|| NoteError::EditorError("编辑器配置不能为空".to_string()))?;
 
     let mut cmd = Command::new(cmd_name);
     for arg in parts {

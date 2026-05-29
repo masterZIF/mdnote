@@ -73,7 +73,11 @@ pub struct ExportRecord {
 /// * `format` - 目标导出格式
 ///
 /// 返回格式化后的完整文本内容（调用方负责写入文件或打印）。
-pub fn export_notes(store: &NoteStore, index: &InvertedIndex, format: &ExportFormat) -> Result<String> {
+pub fn export_notes(
+    store: &NoteStore,
+    index: &InvertedIndex,
+    format: &ExportFormat,
+) -> Result<String> {
     let mut records: Vec<ExportRecord> = collect_records(store, index, format)?;
     // 按文件名字母序排列
     records.sort_by(|a, b| a.filename.cmp(&b.filename));
@@ -173,7 +177,11 @@ fn csv_escape(s: &str) -> String {
 fn export_markdown_index(records: &[ExportRecord]) -> String {
     let mut md = String::new();
     md.push_str("# 笔记索引\n\n");
-    md.push_str(&format!("共 {} 篇笔记，导出时间：{}\n\n", records.len(), current_date()));
+    md.push_str(&format!(
+        "共 {} 篇笔记，导出时间：{}\n\n",
+        records.len(),
+        current_date()
+    ));
     md.push_str("| 文件名 | 标题 | 标签 | 词数 | 创建时间 |\n");
     md.push_str("|---|---|---|---|---|\n");
 
@@ -181,7 +189,11 @@ fn export_markdown_index(records: &[ExportRecord]) -> String {
         let tags = if r.tags.is_empty() {
             "—".to_string()
         } else {
-            r.tags.iter().map(|t| format!("#{}", t)).collect::<Vec<_>>().join(" ")
+            r.tags
+                .iter()
+                .map(|t| format!("#{}", t))
+                .collect::<Vec<_>>()
+                .join(" ")
         };
         let date = r.created_at.get(..10).unwrap_or(&r.created_at);
         md.push_str(&format!(
@@ -219,8 +231,14 @@ mod tests {
         assert_eq!(ExportFormat::from_str("json").unwrap(), ExportFormat::Json);
         assert_eq!(ExportFormat::from_str("JSON").unwrap(), ExportFormat::Json);
         assert_eq!(ExportFormat::from_str("csv").unwrap(), ExportFormat::Csv);
-        assert_eq!(ExportFormat::from_str("md").unwrap(), ExportFormat::MarkdownIndex);
-        assert_eq!(ExportFormat::from_str("markdown").unwrap(), ExportFormat::MarkdownIndex);
+        assert_eq!(
+            ExportFormat::from_str("md").unwrap(),
+            ExportFormat::MarkdownIndex
+        );
+        assert_eq!(
+            ExportFormat::from_str("markdown").unwrap(),
+            ExportFormat::MarkdownIndex
+        );
         assert!(ExportFormat::from_str("xml").is_err());
     }
 
