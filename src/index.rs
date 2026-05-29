@@ -110,27 +110,71 @@ impl InvertedIndex {
         self.entries.retain(|_, v| !v.is_empty());
     }
 
-    // 用 rayon 并行读文件，最后串行 merge 进 HashMap
-    // TODO: 笔记数量很大时测一下性能，看 par_iter 的收益是否明显
-    // TODO: 考虑增量更新，目前每次都全量重建
+    /// 将另一个倒排索引合并到当前索引中。
+    pub fn merge(&mut self, other: InvertedIndex) {
+        // 合并笔记元数据表
+        self.notes.extend(other.notes);
+
+        // 合并倒排表
+        for (word, postings) in other.entries {
+            self.entries.entry(word).or_default().extend(postings);
+        }
+    }
+
+    /// 使用单次分词并行构建单个笔记的子索引。
+    pub fn build_single_note_index(filename: &str, content: &str, created_at: &str) -> Self {
+        let title = parser::extract_title(content)
+            .unwrap_or_else(|| filename.trim_end_matches(".md").to_string());
+        let tags = parser::extract_tags(content);
+        let tokens = parser::tokenize(content);
+        let word_count = tokens.len();
+
+        let metadata = NoteMetadata {
+            title,
+            tags,
+            word_count,
+            created_at: created_at.to_string(),
+        };
+
+        let mut freq: HashMap<String, usize> = HashMap::new();
+        for token in tokens {
+            *freq.entry(token).or_insert(0) += 1;
+        }
+
+        let mut entries = HashMap::new();
+        for (word, count) in freq {
+            entries.insert(word, vec![(filename.to_string(), count)]);
+        }
+
+        let mut notes = HashMap::new();
+        notes.insert(filename.to_string(), metadata);
+
+        Self { entries, notes }
+    }
+
+    /// 并行扫描全部 .md 文件重建倒排索引（并发 Map-Reduce 架构）。
     pub fn rebuild(store: &NoteStore) -> Result<Self> {
         let filenames = store.list_notes()?;
 
-        // 并行读取文件内容和元数据
-        let parsed: Result<Vec<(String, String, NoteMetadata)>> = filenames
+        // 使用 Rayon 并行化构建各笔记子索引并通过 Reduce 进行分治树状合并
+        let index = filenames
             .par_iter()
             .map(|filename| {
                 let content = store.read_note(filename)?;
-                let metadata = store.load_metadata(filename)?;
-                Ok((filename.clone(), content, metadata))
+                let path = store.notes_dir.join(filename);
+                let created_at = NoteStore::get_created_at(&path)?;
+                let mini_index = Self::build_single_note_index(filename, &content, &created_at);
+                Ok(mini_index)
             })
-            .collect();
-
-        // HashMap 不是 Send，只能单线程写，所以 read 并行、merge 串行
-        let mut index = InvertedIndex::new();
-        for (filename, content, metadata) in parsed? {
-            index.add_note(&filename, &content, metadata);
-        }
+            .reduce(
+                || Ok(Self::new()),
+                |a: Result<Self>, b: Result<Self>| {
+                    let mut a = a?;
+                    let b = b?;
+                    a.merge(b);
+                    Ok(a)
+                }
+            )?;
 
         index.save(&store.index_path)?;
         Ok(index)
@@ -422,5 +466,38 @@ mod tests {
         let results = index.search(&["rust"]);
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].filename, "a.md");
+    }
+
+    #[test]
+    fn test_merge_and_build_single_note_index() {
+        let idx1 = InvertedIndex::build_single_note_index(
+            "a.md",
+            "# Title A\n\nrust ownership borrowing",
+            "2025-01-01T00:00:00+08:00",
+        );
+        let idx2 = InvertedIndex::build_single_note_index(
+            "b.md",
+            "# Title B\n\npython django web #tag1",
+            "2025-01-02T00:00:00+08:00",
+        );
+
+        let mut merged = idx1;
+        merged.merge(idx2);
+
+        assert_eq!(merged.note_count(), 2);
+        assert!(merged.notes.contains_key("a.md"));
+        assert!(merged.notes.contains_key("b.md"));
+
+        assert_eq!(merged.notes["a.md"].title, "Title A");
+        assert_eq!(merged.notes["b.md"].title, "Title B");
+
+        // Verify entries
+        let results_rust = merged.search(&["rust"]);
+        assert_eq!(results_rust.len(), 1);
+        assert_eq!(results_rust[0].filename, "a.md");
+
+        let results_python = merged.search(&["python"]);
+        assert_eq!(results_python.len(), 1);
+        assert_eq!(results_python[0].filename, "b.md");
     }
 }
