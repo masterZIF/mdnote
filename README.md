@@ -105,7 +105,7 @@ MDNOTE_DIR=/path/to/notes mdnote list
 ## 技术实现
 
 - **倒排索引**：自实现 `HashMap<词, Vec<(文件名, 词频)>>` 结构，支持 AND 多词搜索与前缀匹配，按词频相关度排序
-- **并行重建**：`reindex` 命令使用 `rayon` 并行读取文件内容，串行合并到索引
+- **并行重建**：`reindex` 命令使用 `rayon` 采用高并发 Map-Reduce 架构分治构建且伴随单次分词优化
 - **搜索摘要**：自实现关键词上下文提取与 ANSI 高亮，搜索时在终端展示匹配词周围的正文片段
 - **Markdown 解析**：手动实现标题提取、标签逐字符扫描、文本分词（无第三方解析库）
 - **序列化**：索引与配置均通过 `serde_json` 持久化到磁盘
@@ -127,7 +127,7 @@ MDNOTE_DIR=/path/to/notes mdnote list
 # 编译
 cargo build --release
 
-# 运行全部测试（80 个单元测试）
+# 运行全部测试（82 个单元测试）
 cargo test
 
 # 格式化
